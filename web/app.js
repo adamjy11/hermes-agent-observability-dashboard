@@ -124,6 +124,27 @@ function renderSummary(snapshot) {
   document.getElementById('totalTokens').textContent = formatNumber(totalTokens);
 }
 
+function getFilteredTasks(snapshot, workByTask) {
+  let filteredTasks = snapshot.tasks || [];
+  if (state.filter !== 'all') filteredTasks = filteredTasks.filter((task) => task.status === state.filter);
+  if (state.currentOnly) filteredTasks = filteredTasks.filter((task) => task.is_current);
+  filteredTasks = filteredTasks.filter((task) => taskMatchesModel(task, workByTask));
+  filteredTasks = filteredTasks.filter((task) => taskMatchesSearch(task, workByTask));
+  return filteredTasks;
+}
+
+function syncSelectionWithVisibleTasks(filteredTasks) {
+  if (state.selectedTaskId && !filteredTasks.some((task) => task.task_id === state.selectedTaskId)) {
+    state.selectedTaskId = null;
+    renderDetailPlaceholder();
+  }
+}
+
+function autoSelectSingleVisibleTask(filteredTasks) {
+  if (state.selectedTaskId || filteredTasks.length !== 1) return;
+  loadTaskDetail(filteredTasks[0].task_id);
+}
+
 function renderTasks(snapshot) {
   const container = document.getElementById('tasks');
   const metricsByTask = byTaskId(snapshot.metrics || []);
@@ -133,16 +154,14 @@ function renderTasks(snapshot) {
     workByTask[work.task_id].push(work);
   }
 
-  let filteredTasks = snapshot.tasks || [];
-  if (state.filter !== 'all') filteredTasks = filteredTasks.filter((task) => task.status === state.filter);
-  if (state.currentOnly) filteredTasks = filteredTasks.filter((task) => task.is_current);
-  filteredTasks = filteredTasks.filter((task) => taskMatchesModel(task, workByTask));
-  filteredTasks = filteredTasks.filter((task) => taskMatchesSearch(task, workByTask));
+  const filteredTasks = getFilteredTasks(snapshot, workByTask);
+  syncSelectionWithVisibleTasks(filteredTasks);
+  autoSelectSingleVisibleTask(filteredTasks);
 
   if (!filteredTasks.length) {
     container.className = 'tasks empty';
     container.textContent = '当前筛选条件下没有任务。';
-    return;
+    return filteredTasks;
   }
 
   container.className = 'tasks task-list';

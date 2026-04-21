@@ -49,6 +49,12 @@ class WebUiTests(unittest.TestCase):
         self.assertIn("暂无 Token 指标", js)
         self.assertIn("setInterval(refresh, 5000)", js)
         self.assertIn("filteredTasks", js)
+        self.assertIn("syncSelectionWithVisibleTasks", js)
+        self.assertIn("filteredTasks.some((task) => task.task_id === state.selectedTaskId)", js)
+        self.assertIn("renderDetailPlaceholder()", js)
+        self.assertIn("autoSelectSingleVisibleTask", js)
+        self.assertIn("filteredTasks.length !== 1", js)
+        self.assertIn("loadTaskDetail(filteredTasks[0].task_id)", js)
 
     def test_styles_include_detail_panel_and_selected_row(self):
         css = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
