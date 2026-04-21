@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hermes Agent 观测台</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">本地只读监控</p>
+          <h1>Hermes Agent 观测台</h1>
+          <p class="subtitle">按任务列表查看：任务中文名称、当前任务、主模型 / 副模型 token 占比、进度和状态。</p>
+        </div>
+        <div class="connection" id="connection">连接中</div>
+      </header>
+
+      <section class="summary-grid" id="summary">
+        <article><span>进行中任务</span><strong id="activeTasks">--</strong></article>
+        <article><span>活跃主模型流</span><strong id="primaryActive">--</strong></article>
+        <article><span>活跃副模型流</span><strong id="secondaryActive">--</strong></article>
+        <article><span>总 Token</span><strong id="totalTokens">--</strong></article>
+      </section>
+
+      <section class="toolbar">
+        <button data-filter="all" class="active">全部</button>
+        <button data-filter="running">进行中</button>
+        <button data-filter="completed">已完成</button>
+        <button data-filter="failed">失败</button>
+        <button id="refreshButton" class="refresh-button" type="button">立即刷新</button>
+        <label class="search-control">
+          <span>搜索任务</span>
+          <input id="searchKeyword" type="search" placeholder="任务名 / ID / 模型" />
+        </label>
+        <label class="check-control">
+          <input id="currentOnly" type="checkbox" />
+          <span>仅看当前任务</span>
+        </label>
+        <label class="model-control">
+          <span>模型</span>
+          <select id="modelFilter">
+            <option value="all">全部模型</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="list-head" aria-hidden="true">
+        <span>任务</span>
+        <span>状态 / 进度</span>
+        <span>主副模型占比</span>
+        <span>模型活动</span>
+      </section>
+      <section class="workspace">
+        <section id="tasks" class="tasks empty" aria-label="任务列表">正在加载任务…</section>
+        <aside id="taskDetail" class="detail-panel empty" aria-live="polite">
+          <p class="detail-kicker">任务详情</p>
+          <h2>请选择一个任务</h2>
+          <p class="muted">点击左侧任务行后，将在这里显示基础信息、进度来源、主副模型流、事件时间线和 Token 指标。</p>
+        </aside>
+      </section>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
