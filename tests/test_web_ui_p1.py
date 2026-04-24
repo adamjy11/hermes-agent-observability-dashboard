@@ -25,6 +25,8 @@ class WebUiP1Tests(unittest.TestCase):
         self.assertIn("sourceText", js)
         self.assertIn("连接状态", js)
         self.assertIn("最近更新时间", js)
+        self.assertIn("function currentServiceOrigin()", js)
+        self.assertIn("window.location?.origin", js)
 
     def test_styles_include_connection_levels_and_timeline_meta(self):
         css = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")

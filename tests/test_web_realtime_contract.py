@@ -17,6 +17,8 @@ class WebRealtimeContractTests(unittest.TestCase):
         self.assertIn("function renderConnectionIssue", content)
         self.assertIn("后端未连接，正在自动重试", content)
         self.assertIn("保留上一次成功加载的数据", content)
+        self.assertIn("function currentServiceOrigin()", content)
+        self.assertIn("window.location?.origin", content)
         self.assertNotIn("加载失败：${error.message}", content)
 
 

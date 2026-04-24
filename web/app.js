@@ -119,6 +119,10 @@ function renderConnectionStatus(connectionState) {
   }
 }
 
+function currentServiceOrigin() {
+  return window.location?.origin || '当前地址';
+}
+
 function renderConnectionIssue(error) {
   state.connection = { status: 'disconnected', latest_update_at: Date.now() / 1000 };
   renderConnectionStatus(state.connection);
@@ -126,9 +130,10 @@ function renderConnectionIssue(error) {
   const container = document.getElementById('tasks');
   if (!container) return;
   const friendlyMessage = '后端未连接，正在自动重试';
+  const serviceOrigin = currentServiceOrigin();
   const detail = state.snapshot
-    ? '保留上一次成功加载的数据。请确认本地服务仍在 127.0.0.1:8765 运行。'
-    : '尚未加载到任务数据。请先启动本地服务：python3 -m uvicorn server.app:app --host 127.0.0.1 --port 8765';
+    ? `保留上一次成功加载的数据。请确认本地服务仍在 ${serviceOrigin} 运行。`
+    : `尚未加载到任务数据。请先在当前目录启动本地服务，然后打开 ${serviceOrigin}/`;
 
   if (state.snapshot) {
     renderTasks(state.snapshot);
