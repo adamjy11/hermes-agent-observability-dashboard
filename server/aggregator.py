@@ -3,12 +3,16 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Dict, Iterable, List, Optional
 
+from .heuristics import Heuristics, load_heuristics
 from .models import AgentWork, DashboardSnapshot, Event, MessageRecord, SessionRecord, Task, TaskMetrics
 from .privacy import summarize_content
 from .progress import calculate_progress
 
 
-def _looks_like_system_text(text: str) -> bool:
+DEFAULT_HEURISTICS = load_heuristics(None, None)
+
+
+def _looks_like_system_text(text: str, heuristics: Optional[Heuristics] = None) -> bool:
     normalized = (text or "").strip().lower()
     if not normalized:
         return True
@@ -21,35 +25,32 @@ def _looks_like_system_text(text: str) -> bool:
         "system:",
         "note:",
     )
-    markers = (
-        "model was just switched",
-        "the user has invoked",
-        "previous turn was interrupted",
-        "internal instruction",
-    )
+    rule_pack = heuristics or DEFAULT_HEURISTICS
+    markers = tuple((rule_pack.system_markers or []))
     return normalized.startswith(prefixes) or any(marker in normalized for marker in markers)
 
 
-def _normalize_display_title(title: str) -> str:
+def _normalize_display_title(title: str, heuristics: Optional[Heuristics] = None) -> str:
+    rule_pack = heuristics or DEFAULT_HEURISTICS
+    if title in rule_pack.title_rewrites:
+        return rule_pack.title_rewrites[title]
     normalized = title.lower()
-    if "clarifying page parameter context" in normalized:
-        return "澄清页面参数上下文"
     if "delegate_task" in normalized and "date" in normalized:
         return "委派子任务获取日期"
     return title
 
 
-def _display_title(raw_title: Optional[str], messages: Optional[List[MessageRecord]] = None) -> str:
+def _display_title(raw_title: Optional[str], messages: Optional[List[MessageRecord]] = None, heuristics: Optional[Heuristics] = None) -> str:
     title = summarize_content(raw_title or "", max_length=120).strip()
-    if title and not _looks_like_system_text(title):
-        return _normalize_display_title(title)
+    if title and not _looks_like_system_text(title, heuristics):
+        return _normalize_display_title(title, heuristics)
     for message in sorted(messages or [], key=lambda m: m.timestamp or 0):
         if message.role == "user" and message.content:
             title = summarize_content(message.content, max_length=120).strip()
-            if _looks_like_system_text(title):
+            if _looks_like_system_text(title, heuristics):
                 continue
             if title:
-                return _normalize_display_title(title)
+                return _normalize_display_title(title, heuristics)
     return "未命名任务"
 
 
@@ -63,33 +64,23 @@ def _status_for_session(session: SessionRecord) -> str:
     return "running"
 
 
-_TOOL_ACTIVITY_LABELS = {
-    "apply_patch": "修改代码",
-    "exec_command": "执行终端命令",
-    "functions.exec_command": "执行终端命令",
-    "functions.apply_patch": "修改代码",
-    "mcp__xcodebuildmcp__build_run_sim": "构建并运行 iOS 应用",
-    "mcp__xcodebuildmcp__test_sim": "运行 iOS 测试",
-    "spawn_agent": "委派子任务",
-    "wait_agent": "等待子任务结果",
-}
-
-
 def _safe_summary(text: Optional[str], max_length: int = 72) -> str:
     return summarize_content(text or "", max_length=max_length).strip()
 
 
-def _tool_activity_label(tool_name: Optional[str]) -> str:
+def _tool_activity_label(tool_name: Optional[str], heuristics: Optional[Heuristics] = None) -> str:
     summary = _safe_summary(tool_name, max_length=80)
     if not summary:
         return ""
-    return _TOOL_ACTIVITY_LABELS.get(summary, _TOOL_ACTIVITY_LABELS.get(summary.split(".")[-1], summary))
+    rule_pack = heuristics or DEFAULT_HEURISTICS
+    labels = rule_pack.tool_activity_labels or {}
+    return labels.get(summary, labels.get(summary.split(".")[-1], summary))
 
 
-def _recent_tool_labels(messages: List[MessageRecord], limit: int = 3) -> List[str]:
+def _recent_tool_labels(messages: List[MessageRecord], limit: int = 3, heuristics: Optional[Heuristics] = None) -> List[str]:
     labels: List[str] = []
     for message in reversed(messages):
-        label = _tool_activity_label(message.tool_name)
+        label = _tool_activity_label(message.tool_name, heuristics)
         if label and label not in labels:
             labels.append(label)
         if len(labels) >= limit:
@@ -97,12 +88,12 @@ def _recent_tool_labels(messages: List[MessageRecord], limit: int = 3) -> List[s
     return list(reversed(labels))
 
 
-def _latest_user_context(messages: List[MessageRecord]) -> str:
+def _latest_user_context(messages: List[MessageRecord], heuristics: Optional[Heuristics] = None) -> str:
     for message in reversed(messages):
         if message.role != "user" or not message.content:
             continue
         summary = _safe_summary(message.content)
-        if summary and not _looks_like_system_text(summary):
+        if summary and not _looks_like_system_text(summary, heuristics):
             return summary
     return ""
 
@@ -117,12 +108,16 @@ def _activity_fallback(session: SessionRecord, status: str) -> str:
     return "idle"
 
 
-def _infer_current_activity(session: SessionRecord, messages: List[MessageRecord], status: str) -> str:
+def _infer_current_activity(session: SessionRecord, messages: List[MessageRecord], status: str, heuristics: Optional[Heuristics] = None) -> str:
     ordered = sorted(messages, key=lambda message: message.timestamp or 0)
     recent = ordered[-10:]
-    latest = next((message for message in reversed(recent) if message.tool_name or message.content), None)
-    tool_labels = _recent_tool_labels(recent)
-    user_context = _latest_user_context(recent)
+    displayable = [
+        message for message in recent
+        if message.tool_name or _safe_summary(message.content)
+    ]
+    latest = displayable[-1] if displayable else None
+    tool_labels = _recent_tool_labels(recent, heuristics=heuristics)
+    user_context = _latest_user_context(recent, heuristics=heuristics)
 
     if latest and latest.tool_name:
         tools = "、".join(tool_labels) if tool_labels else _tool_activity_label(latest.tool_name)
@@ -137,7 +132,7 @@ def _infer_current_activity(session: SessionRecord, messages: List[MessageRecord
 
     if latest and latest.role == "assistant":
         summary = _safe_summary(latest.content)
-        if summary and not _looks_like_system_text(summary):
+        if summary and not _looks_like_system_text(summary, heuristics):
             prefix = "正在整理回复" if status == "running" else "最近回复"
             return f"{prefix}：{summary}"
         if tool_labels:
@@ -163,9 +158,10 @@ def _make_work(
     role: str,
     messages: Optional[List[MessageRecord]] = None,
     force_completed: bool = False,
+    heuristics: Optional[Heuristics] = None,
 ) -> AgentWork:
     status = "completed" if force_completed else _status_for_session(session)
-    activity = _infer_current_activity(session, messages or [], status)
+    activity = _infer_current_activity(session, messages or [], status, heuristics)
     return AgentWork(
         work_id=session.id,
         task_id=task_id,
@@ -199,7 +195,8 @@ def _add_to_metrics(metrics: TaskMetrics, work: AgentWork) -> None:
     bucket.cache_write_tokens += work.cache_write_tokens
 
 
-def aggregate_tasks(sessions: Iterable[SessionRecord], messages: Iterable[MessageRecord]) -> DashboardSnapshot:
+def aggregate_tasks(sessions: Iterable[SessionRecord], messages: Iterable[MessageRecord], heuristics: Optional[Heuristics] = None) -> DashboardSnapshot:
+    rule_pack = heuristics or DEFAULT_HEURISTICS
     session_list = list(sessions)
     by_id = {s.id: s for s in session_list}
     roots = [s for s in session_list if not s.parent_session_id or s.parent_session_id not in by_id]
@@ -226,6 +223,7 @@ def aggregate_tasks(sessions: Iterable[SessionRecord], messages: Iterable[Messag
                 "primary" if session.id == root.id else "secondary",
                 messages_by_session.get(session.id, []),
                 force_completed=task_completed,
+                heuristics=rule_pack,
             )
             for session in group
         ]
@@ -234,7 +232,7 @@ def aggregate_tasks(sessions: Iterable[SessionRecord], messages: Iterable[Messag
             task_id=task_id,
             root_session_id=root.id,
             title=summarize_content(root.title or root.id, max_length=120),
-            display_title=_display_title(root.title, messages_by_session.get(root.id, [])),
+            display_title=_display_title(root.title, messages_by_session.get(root.id, []), rule_pack),
             status=status,
             is_current=root.id == current_root_id,
             started_at=root.started_at,
@@ -264,14 +262,34 @@ def aggregate_tasks(sessions: Iterable[SessionRecord], messages: Iterable[Messag
         for session in group:
             role = "primary" if session.id == root.id else "secondary"
             for message in messages_by_session.get(session.id, [])[-20:]:
+                if message.tool_name and message.role == "tool":
+                    event_type = "tool_result"
+                    summary = _tool_activity_label(message.tool_name, rule_pack) or summarize_content(message.content or "工具返回", max_length=120)
+                elif message.tool_name:
+                    event_type = "tool_start"
+                    summary = _tool_activity_label(message.tool_name, rule_pack) or summarize_content(message.tool_name, max_length=120)
+                elif message.role == "user":
+                    event_type = "user_message"
+                    summary = summarize_content(message.content, max_length=120)
+                elif message.role == "assistant":
+                    event_type = "assistant_message"
+                    summary = summarize_content(message.content, max_length=120)
+                else:
+                    event_type = "message"
+                    summary = summarize_content(message.content or message.role, max_length=120)
+                if not summary:
+                    continue
+                if summary in (rule_pack.noise_exact_texts or []):
+                    continue
                 snapshot.events.append(Event(
                     event_id=str(message.id),
                     task_id=task_id,
                     session_id=session.id,
                     role=role,
-                    type="message" if not message.tool_name else "tool_start",
-                    summary=summarize_content(message.tool_name or message.content or message.role),
+                    type=event_type,
+                    summary=summary,
                     timestamp=message.timestamp,
+                    raw_source=getattr(message, "raw_source", "state_db"),
                 ))
 
     return snapshot

@@ -185,7 +185,17 @@ class AggregatorTests(unittest.TestCase):
 
         snapshot = aggregate_tasks(sessions, messages)
 
-        self.assertEqual(snapshot.events[0].summary, "")
+        self.assertEqual(snapshot.events, [])
+
+    def test_event_summary_skips_session_meta_noise(self):
+        sessions = [SessionRecord(id="root", model="gpt-5.4", parent_session_id=None, title="任务", started_at=1)]
+        messages = [
+            MessageRecord(id="m1", session_id="root", role="assistant", content="session_meta", timestamp=1),
+        ]
+
+        snapshot = aggregate_tasks(sessions, messages)
+
+        self.assertEqual(snapshot.events, [])
 
     def test_marks_child_work_idle_when_root_task_is_completed(self):
         sessions = [

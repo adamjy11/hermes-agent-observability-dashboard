@@ -46,6 +46,7 @@ class MessageRecord:
     tool_name: Optional[str] = None
     timestamp: Optional[float] = None
     token_count: int = 0
+    raw_source: str = "state_db"
 
 
 @dataclass

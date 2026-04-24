@@ -14,7 +14,13 @@
           <h1>Hermes Agent 观测台</h1>
           <p class="subtitle">按任务列表查看：任务中文名称、当前任务、主模型 / 副模型 token 占比、进度和状态。</p>
         </div>
-        <div class="connection" id="connection">连接中</div>
+        <div class="connection-stack">
+          <div class="connection" id="connection">连接中</div>
+          <div class="connection-detail" id="connectionDetail">
+            <span>连接状态：未知</span>
+            <span>最近更新时间：未知</span>
+          </div>
+        </div>
       </header>
 
       <section class="summary-grid" id="summary">
@@ -22,6 +28,51 @@
         <article><span>活跃主模型流</span><strong id="primaryActive">--</strong></article>
         <article><span>活跃副模型流</span><strong id="secondaryActive">--</strong></article>
         <article><span>总 Token</span><strong id="totalTokens">--</strong></article>
+      </section>
+
+      <section class="evolution-grid">
+        <article class="evolution-panel" id="evaluationPanel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">P13 evaluation metrics</p>
+              <h2>评估面板</h2>
+            </div>
+          </div>
+          <div class="evaluation-stats">
+            <div><span>未命名任务</span><strong id="unnamedTaskCount">--</strong></div>
+            <div><span>反馈条数</span><strong id="feedbackCount">--</strong></div>
+            <div><span>工具噪声事件</span><strong id="toolNoiseEventCount">--</strong></div>
+            <div><span>未知进度来源</span><strong id="unknownProgressCount">--</strong></div>
+          </div>
+          <div id="heuristicsSummary" class="muted">Heuristics 未加载</div>
+        </article>
+
+        <article class="evolution-panel" id="feedbackPanel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">P11 / P14 loop</p>
+              <h2>反馈样本</h2>
+              <p class="muted">提交反馈并触发重校准</p>
+            </div>
+            <button id="recalibrationButton" type="button">执行重校准</button>
+          </div>
+          <form id="feedbackForm" class="feedback-form">
+            <input id="feedbackTaskId" type="text" placeholder="task_id（可选）" />
+            <select id="feedbackCategory">
+              <option value="title_correction">title_correction</option>
+              <option value="event_noise">event_noise</option>
+              <option value="tool_activity_label">tool_activity_label</option>
+            </select>
+            <input id="feedbackOriginalText" type="text" placeholder="original_text" />
+            <input id="feedbackCorrectedText" type="text" placeholder="corrected_text" />
+            <input id="feedbackNotes" type="text" placeholder="notes（可选）" />
+            <button id="feedbackSubmit" type="submit">提交反馈</button>
+          </form>
+          <div id="recalibrationPanel" class="recalibration-panel">
+            <p id="recalibrationStatus" class="muted">尚未执行重校准</p>
+          </div>
+          <div id="feedbackList" class="feedback-list">暂无反馈</div>
+        </article>
       </section>
 
       <section class="toolbar">

@@ -59,7 +59,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(data["metrics"]["primary"]["total_tokens"], 15)
         self.assertEqual(data["streams"]["primary"]["models"], ["gpt-5.4"])
         self.assertEqual(data["streams"]["primary"]["status"], "running")
+        self.assertEqual(data["streams"]["primary"]["last_update_at"], 1)
+        self.assertEqual(data["streams"]["primary"]["started_at"], 1)
+        self.assertEqual(data["streams"]["primary"]["token_share_percent"], 83)
         self.assertEqual(data["streams"]["secondary"]["latest_event_summary"], "新事件")
+        self.assertEqual(data["streams"]["secondary"]["started_at"], 2)
+        self.assertEqual(data["streams"]["secondary"]["ended_at"], 3)
+        self.assertEqual(data["streams"]["secondary"]["token_share_percent"], 17)
         self.assertEqual([event["event_id"] for event in data["events"]], ["old", "new"])
 
     def test_stream_summary_prefers_running_work_activity(self):

@@ -24,8 +24,11 @@ def calculate_progress(task: Task, work_units: Iterable[AgentWork], event_count:
     if event_count >= 3 or any(w.tool_call_count > 1 for w in works):
         percent = max(percent, 60)
         source = "event_based"
+    if any(w.status == "completed" for w in works) and any(w.status == "running" for w in works):
+        percent = max(percent, 70)
+        source = "event_based"
     if event_count >= 8:
         percent = max(percent, 80)
         source = "event_based"
 
-    return percent, source
+    return min(percent, 95), source

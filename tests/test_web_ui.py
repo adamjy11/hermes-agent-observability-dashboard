@@ -6,6 +6,16 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class WebUiTests(unittest.TestCase):
+
+    def test_index_exposes_evolution_panels(self):
+        html = Path("web/index.html").read_text(encoding="utf-8")
+        self.assertIn("评估面板", html)
+        self.assertIn("反馈样本", html)
+        self.assertIn("重校准", html)
+        self.assertIn('id="evaluationPanel"', html)
+        self.assertIn('id="feedbackPanel"', html)
+        self.assertIn('id="recalibrationPanel"', html)
+
     def test_index_uses_chinese_copy(self):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 
@@ -47,6 +57,19 @@ class WebUiTests(unittest.TestCase):
         self.assertIn("近期事件时间线", js)
         self.assertIn("暂无近期事件", js)
         self.assertIn("暂无 Token 指标", js)
+        self.assertIn("流内 Token", js)
+        self.assertIn("输入 / 输出 / Reasoning", js)
+        self.assertIn("缓存读写", js)
+        self.assertIn("事件数", js)
+        self.assertIn("最近事件时间", js)
+        self.assertIn("最近工作更新时间", js)
+        self.assertIn("开始 / 结束", js)
+        self.assertIn("活跃工作单元", js)
+        self.assertIn("最新事件摘要", js)
+        self.assertIn("stream-meta-grid", js)
+        self.assertIn("metrics?.primary", js)
+        self.assertIn("metrics?.secondary", js)
+        self.assertIn("stream-detail-grid", js)
         self.assertIn("setInterval(refresh, 5000)", js)
         self.assertIn("filteredTasks", js)
         self.assertIn("syncSelectionWithVisibleTasks", js)

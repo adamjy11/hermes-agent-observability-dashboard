@@ -1,0 +1,22 @@
+{
+  "title_rewrites": {
+    "Clarifying Page Parameter Context": "澄清页面参数上下文"
+  },
+  "system_markers": [
+    "model was just switched",
+    "the user has invoked",
+    "previous turn was interrupted",
+    "internal instruction"
+  ],
+  "tool_activity_labels": {
+    "apply_patch": "修改代码",
+    "exec_command": "执行终端命令",
+    "functions.exec_command": "执行终端命令",
+    "functions.apply_patch": "修改代码",
+    "spawn_agent": "委派子任务",
+    "wait_agent": "等待子任务结果"
+  },
+  "noise_exact_texts": [
+    "session_meta"
+  ]
+}

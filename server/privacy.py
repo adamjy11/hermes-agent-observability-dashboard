@@ -28,11 +28,13 @@ SYSTEM_LIKE_MARKERS = (
     "internal instruction",
     "chain of thought",
     "hidden planning",
+    "session_meta",
 )
 TOOL_NOISE_PATTERNS = (
     re.compile(r'(?is)^\s*\{\s*"tool"\s*:\s*"[^"]+".*\}\s*$'),
     re.compile(r'(?is)^\s*\{\s*"snapshot"\s*:\s*"- document".*\}\s*$'),
     re.compile(r'(?is)^\s*\{\s*"success"\s*:\s*(true|false)\s*,\s*"snapshot"\s*:\s*"- document".*\}\s*$'),
+    re.compile(r'(?is)^\s*\{.*"snapshot"\s*:\s*"- document".*("element_count"|"success").*\}\s*$'),
 )
 
 

@@ -1,11 +1,14 @@
 const state = {
   snapshot: null,
+  connection: null,
   filter: 'all',
   searchKeyword: '',
   currentOnly: false,
   modelFilter: 'all',
   selectedTaskId: null,
   detailRequestId: 0,
+  eventSource: null,
+  pollTimer: null,
 };
 
 function formatNumber(value) {
@@ -71,6 +74,81 @@ function streamStatusText(status) {
   }[status] || status || '未知';
 }
 
+function connectionStatusText(status) {
+  return {
+    connected: '已连接',
+    degraded: '连接降级',
+    disconnected: '连接失败',
+    unknown: '未知',
+  }[status] || status || '未知';
+}
+
+function eventTypeText(type) {
+  return {
+    user_message: '用户消息',
+    assistant_message: '助手消息',
+    tool_call: '工具调用',
+    tool_result: '工具结果',
+    session_state: '会话状态',
+    event: '事件',
+  }[type] || type || '事件';
+}
+
+function sourceText(source) {
+  return {
+    state_db: 'state.db',
+    jsonl: 'JSONL',
+    agent_log: '日志',
+    hook: 'Hook',
+    unknown: '未知',
+  }[source] || source || '未知';
+}
+
+function renderConnectionStatus(connectionState) {
+  const connection = document.getElementById('connection');
+  const connectionDetail = document.getElementById('connectionDetail');
+  const status = connectionState?.status || 'unknown';
+  const latestUpdateAt = connectionState?.latest_update_at || connectionState?.updated_at || connectionState?.timestamp;
+  connection.textContent = connectionStatusText(status);
+  connection.className = `connection ${status}`;
+  if (connectionDetail) {
+    connectionDetail.innerHTML = `
+      <span>连接状态：${escapeHtml(connectionStatusText(status))}</span>
+      <span>最近更新时间：${escapeHtml(formatTime(latestUpdateAt))}</span>
+    `;
+  }
+}
+
+function renderConnectionIssue(error) {
+  state.connection = { status: 'disconnected', latest_update_at: Date.now() / 1000 };
+  renderConnectionStatus(state.connection);
+
+  const container = document.getElementById('tasks');
+  if (!container) return;
+  const friendlyMessage = '后端未连接，正在自动重试';
+  const detail = state.snapshot
+    ? '保留上一次成功加载的数据。请确认本地服务仍在 127.0.0.1:8765 运行。'
+    : '尚未加载到任务数据。请先启动本地服务：python3 -m uvicorn server.app:app --host 127.0.0.1 --port 8765';
+
+  if (state.snapshot) {
+    renderTasks(state.snapshot);
+    container.insertAdjacentHTML('afterbegin', `
+      <div class="connection-warning" role="status">
+        <strong>${escapeHtml(friendlyMessage)}</strong>
+        <span>${escapeHtml(detail)}</span>
+      </div>
+    `);
+  } else {
+    container.className = 'tasks empty';
+    container.innerHTML = `
+      <strong>${escapeHtml(friendlyMessage)}</strong>
+      <p class="empty-note">${escapeHtml(detail)}</p>
+    `;
+  }
+
+  if (error) console.warn('Dashboard backend unavailable; retrying automatically', error);
+}
+
 function activityText(work, emptyText) {
   if (!work) return emptyText;
   if (work.current_activity === 'idle') return '空闲';
@@ -109,6 +187,40 @@ function updateModelOptions(snapshot) {
   ].join('');
   state.modelFilter = current === 'all' || models.includes(current) ? current : 'all';
   select.value = state.modelFilter;
+}
+
+function renderEvaluationPanel(snapshot) {
+  const evaluation = snapshot.evolution?.evaluation || {};
+  const heuristics = snapshot.evolution?.heuristics || {};
+  document.getElementById('unnamedTaskCount').textContent = evaluation.unnamed_task_count ?? '--';
+  document.getElementById('feedbackCount').textContent = evaluation.feedback_count ?? '--';
+  document.getElementById('toolNoiseEventCount').textContent = evaluation.leak_signals?.tool_noise_event_count ?? '--';
+  document.getElementById('unknownProgressCount').textContent = evaluation.progress_source_breakdown?.unknown ?? 0;
+  document.getElementById('heuristicsSummary').textContent = `Heuristics：标题改写 ${heuristics.title_rewrite_count || 0} / 系统标记 ${heuristics.system_marker_count || 0} / 工具标签 ${heuristics.tool_activity_label_count || 0} / 噪声文本 ${heuristics.noise_exact_text_count || 0}`;
+}
+
+function renderFeedbackList(snapshot) {
+  const container = document.getElementById('feedbackList');
+  if (!container) return;
+  const items = snapshot.evolution?.feedback?.items || [];
+  if (!items.length) {
+    container.className = 'feedback-list';
+    container.textContent = '暂无反馈';
+    return;
+  }
+  container.className = 'feedback-list';
+  container.innerHTML = items.map((item) => `
+    <article>
+      <div class="meta">
+        <span>${escapeHtml(item.category || 'unknown')}</span>
+        <span>${escapeHtml(item.task_id || '无 task_id')}</span>
+        <span>${escapeHtml(formatTime(item.created_at))}</span>
+      </div>
+      <strong>${escapeHtml(item.original_text || '')}</strong>
+      <p>→ ${escapeHtml(item.corrected_text || '')}</p>
+      ${item.notes ? `<p>${escapeHtml(item.notes)}</p>` : ''}
+    </article>
+  `).join('');
 }
 
 function renderSummary(snapshot) {
@@ -256,7 +368,7 @@ function renderDetailError(taskId, message) {
   `;
 }
 
-function renderStreamCard(stream, label, className = '') {
+function renderStreamCard(stream, label, className = '', roleMetrics = {}, shareSource = 'unknown') {
   if (!stream || stream.work_units === 0) {
     return `
       <article class="stream-card ${className}">
@@ -270,6 +382,22 @@ function renderStreamCard(stream, label, className = '') {
   }
   const models = (stream.models || []).length ? stream.models.join(' / ') : '未知';
   const latest = stream.latest_event_summary || '暂无近期事件';
+  const tokenRows = [
+    ['流内 Token', roleMetrics.total_tokens ?? stream.total_tokens ?? 0],
+    ['输入 / 输出 / Reasoning', `${formatNumber(roleMetrics.input_tokens ?? stream.input_tokens)} / ${formatNumber(roleMetrics.output_tokens ?? stream.output_tokens)} / ${formatNumber(roleMetrics.reasoning_tokens ?? stream.reasoning_tokens)}`],
+    ['缓存读写', `${formatNumber(roleMetrics.cache_read_tokens ?? stream.cache_read_tokens)} / ${formatNumber(roleMetrics.cache_write_tokens ?? stream.cache_write_tokens)}`],
+    ['Token 占比', formatPercent(roleMetrics.work_share_percent ?? stream.token_share_percent ?? 0)],
+    ['占比来源', shareSourceText(shareSource || stream.share_source)],
+  ];
+  const metaRows = [
+    ['开始 / 结束', `${formatTime(stream.started_at)} / ${formatTime(stream.ended_at)}`],
+    ['活跃工作单元', `${formatNumber(stream.active_units)} / ${formatNumber(stream.work_units)}`],
+    ['工具调用 / 消息', `${formatNumber(stream.tool_call_count)} / ${formatNumber(stream.message_count)}`],
+    ['事件数', stream.event_count || 0],
+    ['最近事件时间', formatTime(stream.latest_event_at)],
+    ['最近工作更新时间', formatTime(stream.last_update_at)],
+    ['最新事件摘要', latest],
+  ];
   return `
     <article class="stream-card ${className}">
       <header>
@@ -277,9 +405,13 @@ function renderStreamCard(stream, label, className = '') {
         <span class="status ${stream.status === 'running' ? 'running' : 'unknown'}">${streamStatusText(stream.status)}</span>
       </header>
       <p>模型：${escapeHtml(models)}</p>
-      <p>工作单元：${formatNumber(stream.work_units)} · 活跃：${formatNumber(stream.active_units)} · 工具调用：${formatNumber(stream.tool_call_count)} · 消息：${formatNumber(stream.message_count)}</p>
       <p>活动判断：${escapeHtml(activityText({ current_activity: stream.current_activity || 'idle' }, '暂无活动'))}</p>
-      <p>最新事件：${escapeHtml(latest)}</p>
+      <div class="stream-meta-grid">
+        ${metaRows.map(([rowLabel, value]) => `<div><span>${rowLabel}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}
+      </div>
+      <div class="stream-detail-grid">
+        ${tokenRows.map(([rowLabel, value]) => `<div><span>${rowLabel}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}
+      </div>
     </article>
   `;
 }
@@ -318,7 +450,12 @@ function renderTimeline(events) {
         <li>
           <time>${formatTime(event.timestamp)}</time>
           <p>${escapeHtml(event.summary || '无摘要')}</p>
-          <span class="muted">${roleText(event.role)} · ${escapeHtml(event.type || 'event')} · ${escapeHtml(event.session_id || '')}</span>
+          <div class="timeline-meta muted">
+            <span>${roleText(event.role)}</span>
+            <span>${escapeHtml(eventTypeText(event.type || 'event'))}</span>
+            <span>来源：${escapeHtml(sourceText(event.raw_source || 'unknown'))}</span>
+            <span>${escapeHtml(event.session_id || '')}</span>
+          </div>
         </li>
       `).join('')}
     </ol>
@@ -359,8 +496,8 @@ function renderTaskDetail(detail) {
     <section class="detail-section">
       <h3>主模型流 / 副模型流</h3>
       <div class="stream-grid">
-        ${renderStreamCard(detail.streams?.primary, '主模型')}
-        ${renderStreamCard(detail.streams?.secondary, '副模型', 'secondary')}
+        ${renderStreamCard(detail.streams?.primary, '主模型', '', metrics?.primary || {}, metrics?.share_source)}
+        ${renderStreamCard(detail.streams?.secondary, '副模型', 'secondary', metrics?.secondary || {}, metrics?.share_source)}
       </div>
     </section>
 
@@ -397,27 +534,67 @@ function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 }
 
+function applySnapshot(snapshot) {
+  state.snapshot = snapshot;
+  state.connection = state.snapshot?.connection || {
+    status: 'connected',
+    latest_update_at: state.snapshot?.updated_at,
+  };
+  renderConnectionStatus(state.connection);
+  updateModelOptions(state.snapshot);
+  renderSummary(state.snapshot);
+  renderEvaluationPanel(state.snapshot);
+  renderFeedbackList(state.snapshot);
+  renderTasks(state.snapshot);
+  if (state.selectedTaskId && !(state.snapshot.tasks || []).some((task) => task.task_id === state.selectedTaskId)) {
+    state.selectedTaskId = null;
+    renderDetailPlaceholder();
+  }
+}
+
 async function refresh() {
-  const connection = document.getElementById('connection');
   try {
     const response = await fetch('/api/tasks', { cache: 'no-store' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    state.snapshot = await response.json();
-    connection.textContent = '已连接';
-    connection.className = 'connection connected';
-    updateModelOptions(state.snapshot);
-    renderSummary(state.snapshot);
-    renderTasks(state.snapshot);
-    if (state.selectedTaskId && !(state.snapshot.tasks || []).some((task) => task.task_id === state.selectedTaskId)) {
-      state.selectedTaskId = null;
-      renderDetailPlaceholder();
-    }
+    applySnapshot(await response.json());
   } catch (error) {
-    connection.textContent = '连接失败';
-    connection.className = 'connection disconnected';
-    document.getElementById('tasks').className = 'tasks empty';
-    document.getElementById('tasks').textContent = `加载失败：${error.message}`;
+    renderConnectionIssue(error);
   }
+}
+
+function startPollingFallback() {
+  if (state.pollTimer) return;
+  state.pollTimer = setInterval(refresh, 5000);
+}
+
+function connectEventStream() {
+  if (!window.EventSource) {
+    startPollingFallback();
+    return;
+  }
+
+  if (state.eventSource) {
+    state.eventSource.close();
+  }
+
+  const source = new EventSource('/events');
+  state.eventSource = source;
+
+  source.addEventListener('tasks', (event) => {
+    try {
+      const payload = JSON.parse(event.data);
+      if (payload?.snapshot) {
+        applySnapshot(payload.snapshot);
+      }
+    } catch (error) {
+      console.warn('Failed to parse SSE payload', error);
+    }
+  });
+
+  source.onerror = () => {
+    renderConnectionStatus({ status: 'degraded', latest_update_at: Date.now() / 1000 });
+    startPollingFallback();
+  };
 }
 
 document.querySelectorAll('.toolbar button').forEach((button) => {
@@ -464,4 +641,49 @@ document.getElementById('tasks')?.addEventListener('keydown', (event) => {
 
 renderDetailPlaceholder();
 refresh();
-setInterval(refresh, 5000);
+connectEventStream();
+if (!window.EventSource) {
+  setInterval(refresh, 5000);
+} else {
+  startPollingFallback();
+}
+
+
+async function submitFeedback(event) {
+  event.preventDefault();
+  const payload = {
+    task_id: document.getElementById('feedbackTaskId')?.value || '',
+    category: document.getElementById('feedbackCategory')?.value || 'title_correction',
+    original_text: document.getElementById('feedbackOriginalText')?.value || '',
+    corrected_text: document.getElementById('feedbackCorrectedText')?.value || '',
+    notes: document.getElementById('feedbackNotes')?.value || '',
+  };
+  const response = await fetch('/api/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  document.getElementById('recalibrationStatus').textContent = '反馈已提交';
+  refresh();
+}
+
+async function triggerRecalibration() {
+  const response = await fetch('/api/recalibration/run', { method: 'POST' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  document.getElementById('recalibrationStatus').textContent = `重校准完成：生成 ${data.report?.generated_rule_count || 0} 条规则`;
+  refresh();
+}
+
+document.getElementById('feedbackForm')?.addEventListener('submit', (event) => {
+  submitFeedback(event).catch((error) => {
+    document.getElementById('recalibrationStatus').textContent = `反馈提交失败：${error.message}`;
+  });
+});
+
+document.getElementById('recalibrationButton')?.addEventListener('click', () => {
+  triggerRecalibration().catch((error) => {
+    document.getElementById('recalibrationStatus').textContent = `重校准失败：${error.message}`;
+  });
+});
